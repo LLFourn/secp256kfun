@@ -19,7 +19,9 @@ pub use certificate::{
 };
 
 use super::encpedpop;
-pub use super::encpedpop::{AggKeygenInput, Coordinator, KeygenInput, ShareReceiverError};
+pub use super::encpedpop::{
+    AggKeygenInput, Coordinator, KeygenInput, MAX_RECEIVERS, ShareReceiverError,
+};
 pub use super::{AuxContributor, Party, Role, ShareReceiver};
 use crate::{Schnorr, frost::*};
 use alloc::{
@@ -245,6 +247,10 @@ impl SecretShareReceiver {
     /// Release the secret share once `certificate` covers every certifying
     /// party (every aux contributor key plus every receiver's encryption key).
     /// Extras are rejected with [`CertificateError::Unexpected`].
+    ///
+    /// If the map came from a coordinator running a [`Certifier`], which checks
+    /// every signature as it arrives, an invalid or unexpected entry means the
+    /// coordinator is faulty, not the party whose key the error names.
     pub fn finalize<S: CertificationScheme>(
         self,
         cert_scheme: &S,

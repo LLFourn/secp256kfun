@@ -3,6 +3,7 @@
 ## UNRELEASED
 
 - **Breaking:** `certpedpop`: the Schnorr certificate now signs the signer's 33-byte key followed by `cert_bytes`, so a certificate from `P` no longer verifies for `-P`. Certificates made by earlier versions no longer verify, so every party in a keygen must be on the same version. VRF certificates are unchanged.
+- **Breaking:** `chilldkg`: `Contributor::gen_keygen_input` now rejects more than `MAX_RECEIVERS` (128) receivers with the new `GenKeygenInputError::TooManyReceivers`, matching the bound in ChillDKG and BIP 445, and `Coordinator::new` panics on more. `MAX_RECEIVERS` is re-exported from `encpedpop` and `certpedpop`.
 
 ## schnorr_fun v0.13.0
 
