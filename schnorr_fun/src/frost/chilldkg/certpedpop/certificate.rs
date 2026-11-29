@@ -27,6 +27,10 @@ pub trait CertificationScheme: Clone {
     ) -> Self::Signature;
 
     /// Verify a certification signature against the verified aggregate.
+    ///
+    /// A certificate made by one key must not verify for any other key, including its negation.
+    /// Otherwise one party's certificate could fill the slots of both `P` and `-P`, so a scheme
+    /// built on x-only signatures has to bind the parity of `cert_key` into what it signs.
     fn verify_cert(
         &self,
         cert_key: Point,
@@ -35,7 +39,23 @@ pub trait CertificationScheme: Clone {
     ) -> bool;
 }
 
+// BIP340 verification is x-only, so without the signer's full key in the message a certificate from
+// `P` would also count for `-P`, which is a different certifying key.
+fn schnorr_cert_message_bytes(
+    cert_key: Point,
+    verified_input: &VerifiedAggKeygenInput,
+) -> alloc::vec::Vec<u8> {
+    let mut message_bytes = cert_key.to_bytes().to_vec();
+    message_bytes.extend(verified_input.cert_bytes());
+    message_bytes
+}
+
 /// BIP340 Schnorr certification.
+///
+/// The signed message is the signer's 33-byte compressed key followed by [`cert_bytes`], so a
+/// certificate only verifies for the exact key that made it.
+///
+/// [`cert_bytes`]: VerifiedAggKeygenInput::cert_bytes
 impl<H: Hash32, NG: NonceGen + Clone> CertificationScheme for Schnorr<H, NG> {
     type Signature = crate::Signature;
 
@@ -44,8 +64,8 @@ impl<H: Hash32, NG: NonceGen + Clone> CertificationScheme for Schnorr<H, NG> {
         keypair: &KeyPair,
         verified_input: &VerifiedAggKeygenInput,
     ) -> Self::Signature {
-        let cert_bytes = verified_input.cert_bytes();
-        let message = crate::Message::new("BIP DKG/cert", cert_bytes.as_ref());
+        let message_bytes = schnorr_cert_message_bytes(keypair.public_key(), verified_input);
+        let message = crate::Message::new("BIP DKG/cert", &message_bytes);
         let keypair_even_y = (*keypair).into();
         self.sign(&keypair_even_y, message)
     }
@@ -56,8 +76,8 @@ impl<H: Hash32, NG: NonceGen + Clone> CertificationScheme for Schnorr<H, NG> {
         verified_input: &VerifiedAggKeygenInput,
         signature: &Self::Signature,
     ) -> bool {
-        let cert_bytes = verified_input.cert_bytes();
-        let message = crate::Message::new("BIP DKG/cert", cert_bytes.as_ref());
+        let message_bytes = schnorr_cert_message_bytes(cert_key, verified_input);
+        let message = crate::Message::new("BIP DKG/cert", &message_bytes);
         let cert_key_even_y = cert_key.into_point_with_even_y().0;
         self.verify(&cert_key_even_y, message, signature)
     }

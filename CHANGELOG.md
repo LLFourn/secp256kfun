@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- **Breaking:** `certpedpop`: the Schnorr certificate now signs the signer's 33-byte key followed by `cert_bytes`, so a certificate from `P` no longer verifies for `-P`. Certificates made by earlier versions no longer verify, so every party in a keygen must be on the same version. VRF certificates are unchanged.
+
 ## schnorr_fun v0.13.0
 
 A security audit of `chilldkg` produced a batch of fixes and an API rework.
