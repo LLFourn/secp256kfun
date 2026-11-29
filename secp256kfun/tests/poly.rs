@@ -102,6 +102,37 @@ fn test_recover_overdetermined_poly() {
 }
 
 #[test]
+#[should_panic(expected = "same index more than once")]
+fn test_interpolate_points_panics_on_repeated_index() {
+    let point = g!(1 * G);
+    poly::point::interpolate(&[
+        (s!(1).public(), point),
+        (s!(1).public(), point),
+        (s!(2).public(), g!(2 * G)),
+    ]);
+}
+
+#[test]
+#[should_panic(expected = "same index more than once")]
+fn test_interpolate_scalars_panics_on_repeated_index() {
+    poly::scalar::interpolate(&[
+        (s!(1).public(), s!(1)),
+        (s!(1).public(), s!(1)),
+        (s!(2).public(), s!(2)),
+    ]);
+}
+
+#[test]
+#[should_panic(expected = "same index more than once")]
+fn test_interpolate_and_eval_at_0_panics_on_repeated_index() {
+    poly::scalar::interpolate_and_eval_poly_at_0(&[
+        (s!(1).public(), s!(1)),
+        (s!(1).public(), s!(1)),
+        (s!(2).public(), s!(2)),
+    ]);
+}
+
+#[test]
 fn test_recover_zero_poly() {
     let interpolation = poly::point::interpolate(&[
         (s!(1).public(), Point::<Normal, Public, _>::zero()),
