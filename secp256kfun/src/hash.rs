@@ -177,7 +177,9 @@ pub trait HashAdd {
     where
         Self: Sized,
     {
-        self.add(domain_separator.len() as u8).add(domain_separator)
+        let len = u8::try_from(domain_separator.len())
+            .expect("domain separator must be at most 255 bytes");
+        self.add(len).add(domain_separator)
     }
 
     /// Adds a list of static domain separators. This works to make sure the
@@ -193,7 +195,9 @@ pub trait HashAdd {
         Self: Sized,
     {
         let total_len: usize = separators.iter().map(|sep| sep.len()).sum();
-        self.add(total_len as u8).add(separators)
+        let total_len =
+            u8::try_from(total_len).expect("domain separators must be at most 255 bytes in total");
+        self.add(total_len).add(separators)
     }
 }
 
@@ -208,3 +212,32 @@ impl<D: digest::Update> HashAdd for D {
 pub trait Hash32: digest::FixedOutput<OutputSize = U32> + Clone + Default + Tag {}
 
 impl<H> Hash32 for H where H: digest::FixedOutput<OutputSize = U32> + Clone + Default + Tag {}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use sha2::Sha256;
+
+    const LONG: &str = match core::str::from_utf8(&[b'a'; 256]) {
+        Ok(long) => long,
+        Err(_) => unreachable!(),
+    };
+
+    #[test]
+    fn ds_accepts_255_bytes() {
+        let _ = Sha256::default().ds(&LONG[..255]);
+        let _ = Sha256::default().ds_vectored(&[&LONG[..128], &LONG[..127]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "at most 255 bytes")]
+    fn ds_panics_over_255_bytes() {
+        let _ = Sha256::default().ds(LONG);
+    }
+
+    #[test]
+    #[should_panic(expected = "at most 255 bytes")]
+    fn ds_vectored_panics_over_255_bytes() {
+        let _ = Sha256::default().ds_vectored(&[&LONG[..128], &LONG[..128]]);
+    }
+}

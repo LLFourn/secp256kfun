@@ -4,6 +4,7 @@
 
 - `secp256kfun`: `poly` interpolation now panics when an index appears more than once, as `poly::point::interpolate` already documented. It used to silently give the wrong polynomial. `SecretShare::recover_secret` and `SharedKey::from_share_images` panic in the same case, so remove repeated shares before calling them.
 - `SharedKey::from_share_images` with no share images now returns the zero key rather than a key whose methods panic.
+- `secp256kfun`: `HashAdd::ds` and `HashAdd::ds_vectored` now panic on more than 255 bytes of domain separator, as documented. They used to truncate the length byte.
 
 ## schnorr_fun v0.13.0
 
