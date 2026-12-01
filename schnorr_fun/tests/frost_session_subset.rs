@@ -5,7 +5,7 @@ use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
 use schnorr_fun::{
     Message,
     binonce::NonceKeyPair,
-    frost::{self, chilldkg::simplepedpop},
+    frost::{self, VerifySignatureSharesError, chilldkg::simplepedpop},
 };
 use sha2::Sha256;
 use std::collections::BTreeMap;
@@ -61,16 +61,15 @@ fn coordinator_rejects_threshold_subset_of_larger_session() {
         );
     }
 
-    match coordinator.verify_and_combine_signature_shares(&shared_key, sig_shares) {
-        Err(_) => {}
-        Ok(signature) => {
-            assert!(
-                frost
-                    .schnorr
-                    .verify(&shared_key.public_key(), message, &signature),
-                "verify_and_combine_signature_shares returned Ok with a signature that does not \
-                 verify: 2 shares from a 3-party session were accepted"
-            );
-        }
-    }
+    assert_eq!(
+        coordinator.verify_and_combine_signature_shares(&shared_key, sig_shares.clone()),
+        Err(VerifySignatureSharesError::NotEnough { missing: 1 })
+    );
+
+    // Below threshold the count must still be relative to the session, not the threshold.
+    let one_share = sig_shares.into_iter().take(1).collect();
+    assert_eq!(
+        coordinator.verify_and_combine_signature_shares(&shared_key, one_share),
+        Err(VerifySignatureSharesError::NotEnough { missing: 2 })
+    );
 }
