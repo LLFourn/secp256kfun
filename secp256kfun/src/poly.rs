@@ -119,9 +119,12 @@ pub mod scalar {
     ///
     /// This is useful for recovering a secret from a set of Sharmir Secret Shares. Each shamir
     /// secret share is associated with a participant index (index, share).
+    ///
+    /// Panics if the indices are not unique.
     pub fn interpolate_and_eval_poly_at_0(
         x_and_y: &[(Scalar<Public>, Scalar<impl Secrecy, impl ZeroChoice>)],
     ) -> Scalar<Secret, Zero> {
+        super::assert_unique_indices(x_and_y);
         let indices = x_and_y.iter().map(|(index, _)| *index);
         x_and_y
             .iter()
@@ -137,9 +140,12 @@ pub mod scalar {
     /// Interpolate a polynomial that runs through a list of `(x, y)` coordinate points represented
     /// as scalars. In most protocols the `x` is usually known to everyone in the protocol while the
     /// `y` is the party's signing key.
+    ///
+    /// Panics if the indices are not unique.
     pub fn interpolate<S: Secrecy>(
         x_and_y: &[(Scalar<Public>, Scalar<S, impl ZeroChoice>)],
     ) -> Vec<Scalar<S, Zero>> {
+        super::assert_unique_indices(x_and_y);
         let x_ms = x_and_y.iter().map(|(index, _)| *index);
         let mut interpolating_polynomial: Vec<Scalar<S, Zero>> = vec![];
         for (x_j, y_j) in x_and_y {
@@ -268,6 +274,7 @@ pub mod point {
             Point<impl PointType, impl Secrecy, impl ZeroChoice>,
         )],
     ) -> Vec<Point<NonNormal, Public, Zero>> {
+        super::assert_unique_indices(index_and_point);
         let x_ms = index_and_point.iter().map(|(index, _)| *index);
         let mut interpolating_polynomial: Vec<Point<NonNormal, Public, Zero>> = vec![];
         for (x_j, y_j) in index_and_point {
@@ -310,6 +317,17 @@ fn powers<S: Secrecy, Z: ZeroChoice>(x: Scalar<S, Z>) -> impl Iterator<Item = Sc
     core::iter::successors(Some(Scalar::one().mark_zero_choice::<Z>()), move |xpow| {
         Some(s!(xpow * x).set_secrecy())
     })
+}
+
+/// The basis polynomial functions skip every node equal to `x_j`, so a repeated index would be
+/// counted twice and silently give the wrong polynomial.
+fn assert_unique_indices<X: PartialEq, Y>(points: &[(X, Y)]) {
+    for (i, (x, _)) in points.iter().enumerate() {
+        assert!(
+            points[..i].iter().all(|(seen, _)| seen != x),
+            "interpolation was given the same index more than once"
+        );
+    }
 }
 
 /// Evaluate the lagrange basis polynomial for the x coordinate `x_j` interpolated with the nodes `x_ms` at 0.

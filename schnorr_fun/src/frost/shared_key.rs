@@ -386,10 +386,15 @@ impl SharedKey<Normal, Zero> {
     /// Note that a "share image" is not a concept that we really use in the core of this library
     /// but you can get one from a share with [`SecretShare::share_image`].
     ///
+    /// Panics if two share images have the same index, so remove repeats first. No share images at
+    /// all gives the same zero key as [`from_poly`] does for an empty polynomial.
+    ///
     /// ## Security
     ///
     /// ⚠ You can't just take any points you want and pass them in here and hope it's secure.
     /// They need to be from a securely generated key.
+    ///
+    /// [`from_poly`]: Self::from_poly
     pub fn from_share_images(share_images: impl IntoIterator<Item = ShareImage>) -> Self {
         let shares: Vec<(ShareIndex, Point<Normal, Public, Zero>)> = share_images
             .into_iter()
@@ -397,7 +402,7 @@ impl SharedKey<Normal, Zero> {
             .collect();
         let poly = poly::point::interpolate(&shares);
         let poly = poly::point::normalize(poly);
-        SharedKey::from_inner(poly.collect())
+        SharedKey::from_poly(poly.collect())
     }
 }
 
@@ -540,6 +545,24 @@ impl Default for Fingerprint {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "same index more than once")]
+    fn from_share_images_panics_on_a_repeated_image() {
+        let shared_key = SharedKey::<Normal, Zero>::from_poly(
+            poly::point::normalize(vec![g!(42 * G).mark_zero(), g!(7 * G).mark_zero()]).collect(),
+        );
+        let image =
+            |i: u32| shared_key.share_image(Scalar::<Public, _>::from(i).non_zero().unwrap());
+        SharedKey::from_share_images([image(1), image(1), image(2)]);
+    }
+
+    #[test]
+    fn from_share_images_with_no_images_is_the_zero_key() {
+        let shared_key = SharedKey::from_share_images([]);
+        assert!(shared_key.is_zero());
+        assert_eq!(shared_key, SharedKey::<Normal, Zero>::from_poly(vec![]));
+    }
 
     #[test]
     fn fingerprint_grinding_respects_max_bits_total() {

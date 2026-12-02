@@ -60,6 +60,8 @@ pub struct SecretShare<S = Secret> {
 
 impl SecretShare {
     /// From (at least) a threshold number of backups, restores the shared secret.
+    ///
+    /// Panics if two shares have the same index, so remove repeated backups first.
     pub fn recover_secret(shares: &[SecretShare]) -> Scalar<Secret, Zero> {
         let index_and_secret = shares
             .iter()
@@ -640,5 +642,18 @@ mod test {
             let secret = SecretShare::recover_secret(&chosen);
             prop_assert_eq!(g!(secret * G), frost_poly.public_key());
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "same index more than once")]
+    fn recover_secret_panics_on_a_repeated_share() {
+        let shares =
+            poly::scalar::trusted_dealer_shamir_sharing(s!(42), 2, 3, &mut rand::thread_rng())
+                .map(|(index, share)| SecretShare {
+                    index,
+                    share: share.mark_zero(),
+                })
+                .collect::<Vec<_>>();
+        SecretShare::recover_secret(&[shares[0], shares[0], shares[1]]);
     }
 }
