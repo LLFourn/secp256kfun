@@ -5,6 +5,10 @@
 //! party's verify produces a certificate signature (collected via [`Certifier`])
 //! and a receiver's secret share is withheld in [`SecretShareReceiver`] until every
 //! certificate is in.
+//!
+//! The certificates only prove agreement among the keys you asked for, so the
+//! `aux_contributor_keys` and `receiver_keys` lists given to [`Contributor::gen_keygen_input`] must
+//! be authentic: obtained out of band, not from the coordinator.
 
 pub mod certificate;
 #[cfg(feature = "vrf_cert_keygen")]
@@ -15,7 +19,9 @@ pub use certificate::{
 };
 
 use super::encpedpop;
-pub use super::encpedpop::{AggKeygenInput, Coordinator, KeygenInput, ShareReceiverError};
+pub use super::encpedpop::{
+    AggKeygenInput, Coordinator, KeygenInput, MAX_RECEIVERS, ShareReceiverError,
+};
 pub use super::{AuxContributor, Party, Role, ShareReceiver};
 use crate::{Schnorr, frost::*};
 use alloc::{
@@ -241,6 +247,10 @@ impl SecretShareReceiver {
     /// Release the secret share once `certificate` covers every certifying
     /// party (every aux contributor key plus every receiver's encryption key).
     /// Extras are rejected with [`CertificateError::Unexpected`].
+    ///
+    /// If the map came from a coordinator running a [`Certifier`], which checks
+    /// every signature as it arrives, an invalid or unexpected entry means the
+    /// coordinator is faulty, not the party whose key the error names.
     pub fn finalize<S: CertificationScheme>(
         self,
         cert_scheme: &S,
@@ -637,6 +647,55 @@ mod test {
             result.err(),
             Some(CertificateError::Unexpected {
                 key: unrelated.public_key()
+            })
+        );
+    }
+
+    // BIP340 verification drops the parity of the key, so a Schnorr certificate
+    // must name its signer or one honest certificate would fill the slots of
+    // both `P` and `-P`.
+    #[test]
+    fn schnorr_cert_does_not_count_for_negated_key() {
+        let schnorr = crate::new_with_deterministic_nonces::<sha2::Sha256>();
+        let mut rng = TestRng::deterministic_rng(RngAlgorithm::ChaCha);
+        let honest = KeyPair::new(Scalar::random(&mut rng));
+        let receiver_keys = [honest.public_key(), -honest.public_key()];
+
+        let mut coordinator = Coordinator::new(2, 0, 2);
+        let mut contributors = vec![];
+        for receiver_idx in 0..2 {
+            let (contributor, msg) = Contributor::<ShareReceiver>::gen_keygen_input(
+                &schnorr,
+                2,
+                &[],
+                &receiver_keys,
+                receiver_idx,
+                &mut rng,
+            )
+            .unwrap();
+            coordinator
+                .add_input(&schnorr, Party::Receiver(receiver_idx), msg)
+                .unwrap();
+            contributors.push(contributor);
+        }
+        let agg_input = coordinator.finish().unwrap();
+
+        let (receiver, honest_cert) = contributors
+            .swap_remove(0)
+            .verify_agg_input(&schnorr, &schnorr, agg_input, &honest)
+            .unwrap();
+        let verified_input = receiver.verified_agg_input().clone();
+        assert!(schnorr.verify_cert(receiver_keys[0], &verified_input, &honest_cert));
+        assert!(!schnorr.verify_cert(receiver_keys[1], &verified_input, &honest_cert));
+
+        let certificate = BTreeMap::from([
+            (receiver_keys[0], honest_cert),
+            (receiver_keys[1], honest_cert),
+        ]);
+        assert_eq!(
+            receiver.finalize(&schnorr, certificate).err(),
+            Some(CertificateError::InvalidCert {
+                key: receiver_keys[1]
             })
         );
     }

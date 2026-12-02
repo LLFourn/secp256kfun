@@ -43,6 +43,12 @@ impl role_sealed::Sealed for AuxContributor {
 
 const POP_DOMAIN_SEP: &str = "BIP DKG/pop message";
 
+/// The most receivers a keygen may have. FROST signing needs this bound: with
+/// many shareholders, an adversary who picks whom to corrupt after seeing the
+/// public shares may forge with fewer than `threshold` of them. This matches the
+/// bound in ChillDKG and BIP 445.
+pub const MAX_RECEIVERS: u32 = 128;
+
 /// One party's protocol state for a `simplepedpop` keygen. Construct with
 /// [`gen_keygen_input`] and consume with [`verify_agg_input`] (or the
 /// `ShareReceiver` variant).
@@ -91,6 +97,9 @@ impl<R: Role> Contributor<R> {
                 threshold,
                 n_receivers,
             });
+        }
+        if n_receivers > MAX_RECEIVERS {
+            return Err(GenKeygenInputError::TooManyReceivers { n_receivers });
         }
         n_aux_contributors
             .checked_add(n_receivers)
@@ -304,8 +313,11 @@ pub struct Coordinator {
 impl Coordinator {
     /// Total contributor slots = `n_aux_contributors + n_receivers`; receivers
     /// occupy `[0..n_receivers)`, aux contributors fill the rest.
+    ///
+    /// Panics if `threshold` is 0 or `n_receivers` is more than [`MAX_RECEIVERS`].
     pub fn new(threshold: u32, n_aux_contributors: u32, n_receivers: u32) -> Self {
         assert!(threshold > 0);
+        assert!(n_receivers <= MAX_RECEIVERS);
         let inputs = (0..n_receivers)
             .map(super::Party::Receiver)
             .chain((0..n_aux_contributors).map(super::Party::AuxContributor))
@@ -619,6 +631,11 @@ pub enum GenKeygenInputError {
     },
     /// `n_aux_contributors + n_receivers` overflowed `u32`.
     TooManyContributors,
+    /// `n_receivers` exceeded [`MAX_RECEIVERS`].
+    TooManyReceivers {
+        /// The supplied number of receivers.
+        n_receivers: u32,
+    },
 }
 
 impl core::fmt::Display for GenKeygenInputError {
@@ -638,6 +655,10 @@ impl core::fmt::Display for GenKeygenInputError {
             GenKeygenInputError::TooManyContributors => {
                 write!(f, "n_aux_contributors + n_receivers overflowed u32")
             }
+            GenKeygenInputError::TooManyReceivers { n_receivers } => write!(
+                f,
+                "{n_receivers} receivers is more than the maximum of {MAX_RECEIVERS}"
+            ),
         }
     }
 }
@@ -970,5 +991,43 @@ mod test {
                 n_receivers: 2,
             })
         );
+    }
+
+    #[test]
+    fn gen_keygen_input_caps_n_receivers() {
+        let schnorr = crate::new_with_deterministic_nonces::<sha2::Sha256>();
+        let mut rng = TestRng::deterministic_rng(RngAlgorithm::ChaCha);
+
+        assert!(
+            simplepedpop::Contributor::<ShareReceiver>::gen_keygen_input(
+                &schnorr,
+                2,
+                0,
+                MAX_RECEIVERS,
+                0,
+                &mut rng,
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            simplepedpop::Contributor::<ShareReceiver>::gen_keygen_input(
+                &schnorr,
+                2,
+                0,
+                MAX_RECEIVERS + 1,
+                0,
+                &mut rng,
+            )
+            .err(),
+            Some(simplepedpop::GenKeygenInputError::TooManyReceivers {
+                n_receivers: MAX_RECEIVERS + 1,
+            })
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn coordinator_caps_n_receivers() {
+        simplepedpop::Coordinator::new(2, 0, MAX_RECEIVERS + 1);
     }
 }

@@ -10,6 +10,7 @@
 //!
 //! [`AggKeygenInput`]: AggKeygenInput
 use super::simplepedpop;
+pub use super::simplepedpop::MAX_RECEIVERS;
 pub use super::{AuxContributor, Party, Role, ShareReceiver};
 use crate::{Schnorr, frost::*};
 use alloc::{collections::BTreeSet, vec::Vec};
@@ -403,11 +404,15 @@ pub struct Coordinator {
 impl Coordinator {
     /// Total contributor slots = `n_aux_contributors + n_receivers`; receivers
     /// occupy `[0..n_receivers)`, aux contributors fill the rest.
+    ///
+    /// Panics if `threshold` is 0 or `n_receivers` is more than [`MAX_RECEIVERS`].
     pub fn new(threshold: u32, n_aux_contributors: u32, n_receivers: u32) -> Self {
+        // The inner coordinator checks the arguments, so build it before allocating for them.
+        let inner = simplepedpop::Coordinator::new(threshold, n_aux_contributors, n_receivers);
         let n_contributors = n_aux_contributors + n_receivers;
         let agg_encrypted_shares = vec![Scalar::zero(); n_receivers as usize];
         Self {
-            inner: simplepedpop::Coordinator::new(threshold, n_aux_contributors, n_receivers),
+            inner,
             agg_encrypted_shares,
             encryption_nonces: vec![Point::default(); n_contributors as usize],
         }
