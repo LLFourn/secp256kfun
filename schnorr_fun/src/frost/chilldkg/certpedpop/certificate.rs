@@ -64,12 +64,12 @@ impl<H: Hash32, NG: NonceGen + Clone> CertificationScheme for Schnorr<H, NG> {
 }
 
 /// Final output of a `certpedpop` keygen — the verified aggregate paired with
-/// every party's certificate. Hold this; it proves the whole group certified
-/// the same result. Use [`recover_share`] to re-derive a share later from a
-/// stored decryption keypair.
+/// every party's certificate. It proves every party certified the same result.
 ///
 /// Not serializable: a `CertifiedKeygen` is only ever produced through paths
-/// that re-verify every certificate ([`Certifier::finish`] or [`new`]).
+/// that re-verify every certificate ([`Certifier::finish`] or [`new`]). This
+/// also means [`recover_share`] only works while you still have this value: it
+/// can't recover a share from a stored backup.
 ///
 /// [`recover_share`]: Self::recover_share
 /// [`new`]: Self::new

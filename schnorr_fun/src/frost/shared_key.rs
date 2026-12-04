@@ -342,9 +342,15 @@ impl<T: Normalized, Z: ZeroChoice> SharedKey<T, Z> {
 impl SharedKey {
     /// Convert the key into a [BIP340] "x-only" SharedKey.
     ///
-    /// This is the [BIP340] compatible version of the key which you can put in a segwitv1 output.
+    /// ⚠ Don't put this key in a segwit v1 output as it is. A DKG outputs the plain sum of the
+    /// contributions, so whoever contributes last can choose theirs so that the key commits to a
+    /// Taproot script path only they can spend. First apply a tweak that hashes the key, such as
+    /// [BIP86] (`tr(KEY)`) or [BIP32] derivation followed by [BIP86]. A constant tweak is not
+    /// enough.
     ///
     /// [BIP340]: https://bips.xyz/340
+    /// [BIP32]: https://bips.xyz/32
+    /// [BIP86]: https://bips.xyz/86
     pub fn into_xonly(mut self) -> SharedKey<EvenY> {
         let needs_negation = !self.public_key().is_y_even();
         if needs_negation {
