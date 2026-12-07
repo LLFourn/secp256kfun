@@ -42,7 +42,7 @@ fn coordinator_rejects_threshold_subset_of_larger_session() {
     // the session so their missing share can't be compensated for.
     let sig_shares: BTreeMap<_, _> = secret_shares
         .iter()
-        .zip(&nonces)
+        .zip(nonces)
         .take(2)
         .map(|(share, nonce)| {
             (
