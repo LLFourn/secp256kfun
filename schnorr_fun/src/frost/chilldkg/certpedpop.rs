@@ -212,7 +212,7 @@ impl VerifiedAggKeygenInput {
 
     /// Recover a receiver's share from this verified aggregate using their
     /// decryption keypair.
-    pub fn recover_share<H: Hash32>(
+    fn recover_share<H: Hash32>(
         &self,
         share_index: ShareIndex,
         keypair: &KeyPair,
@@ -233,7 +233,12 @@ pub struct SecretShareReceiver {
 }
 
 impl SecretShareReceiver {
-    /// The verified aggregated input this receiver was constructed against.
+    /// The verified aggregated input this receiver was constructed against,
+    /// e.g. to inspect the [`SharedKey`] before certification completes. The
+    /// share itself is only available through [`finalize`], or afterwards
+    /// through [`CertifiedKeygen::recover_share`].
+    ///
+    /// [`finalize`]: Self::finalize
     pub fn verified_agg_input(&self) -> &VerifiedAggKeygenInput {
         &self.verified_agg_input
     }
@@ -639,6 +644,60 @@ mod test {
                 key: unrelated.public_key()
             })
         );
+    }
+
+    // `finalize` is the only way a receiver gets its share out of a
+    // `SecretShareReceiver`, so it must hold the share back until every party
+    // has certified.
+    #[test]
+    fn finalize_withholds_share_until_every_party_certifies() {
+        let schnorr = crate::new_with_deterministic_nonces::<sha2::Sha256>();
+        let mut rng = TestRng::deterministic_rng(RngAlgorithm::ChaCha);
+        let keypairs: Vec<KeyPair> = (0..2)
+            .map(|_| KeyPair::new(Scalar::random(&mut rng)))
+            .collect();
+        let receiver_keys: Vec<Point> = keypairs.iter().map(|kp| kp.public_key()).collect();
+
+        let mut coordinator = Coordinator::new(2, 0, 2);
+        let mut contributors = vec![];
+        for receiver_idx in 0..2 {
+            let (contributor, msg) = Contributor::<ShareReceiver>::gen_keygen_input(
+                &schnorr,
+                2,
+                &[],
+                &receiver_keys,
+                receiver_idx,
+                &mut rng,
+            )
+            .unwrap();
+            coordinator
+                .add_input(&schnorr, Party::Receiver(receiver_idx), msg)
+                .unwrap();
+            contributors.push(contributor);
+        }
+        let agg_input = coordinator.finish().unwrap();
+
+        let mut receivers = vec![];
+        let mut certificate = BTreeMap::new();
+        for (contributor, keypair) in contributors.into_iter().zip(&keypairs) {
+            let (receiver, cert) = contributor
+                .verify_agg_input(&schnorr, &schnorr, agg_input.clone(), keypair)
+                .unwrap();
+            receivers.push(receiver);
+            certificate.insert(keypair.public_key(), cert);
+        }
+        let receiver = receivers.swap_remove(0);
+
+        let mut only_own_cert = certificate.clone();
+        only_own_cert.remove(&receiver_keys[1]);
+        assert_eq!(
+            receiver.clone().finalize(&schnorr, only_own_cert).err(),
+            Some(CertificateError::Missing {
+                key: receiver_keys[1]
+            })
+        );
+
+        assert!(receiver.finalize(&schnorr, certificate).is_ok());
     }
 
     // The aux contributor keys live on the contributor's verified state. Two
