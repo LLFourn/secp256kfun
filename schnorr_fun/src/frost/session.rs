@@ -90,16 +90,27 @@ impl CoordinatorSignSession {
     /// You can use this instead of calling [`verify_signature_share`] on each share (but you won't
     /// know when signature share was invalid).
     ///
+    /// A signature share is required from **every** party in the session (see [`parties`]), not
+    /// just `threshold` of them. To sign with fewer parties, start a new session with only those
+    /// parties and fresh nonces.
+    ///
     /// [`verify_signature_share`]: Self::verify_signature_share
+    /// [`parties`]: Self::parties
     pub fn verify_and_combine_signature_shares(
         &self,
         shared_key: &SharedKey<EvenY>,
         signature_shares: BTreeMap<ShareIndex, SignatureShare>,
     ) -> Result<Signature, VerifySignatureSharesError> {
-        if signature_shares.len() < shared_key.threshold() {
-            return Err(VerifySignatureSharesError::NotEnough {
-                missing: shared_key.threshold() - signature_shares.len(),
-            });
+        // The aggregate nonce and each party's Lagrange coefficient were fixed over the whole
+        // session's signer set, so a share missing from any one of them can't be made up for by
+        // the others.
+        let missing = self
+            .nonces
+            .keys()
+            .filter(|index| !signature_shares.contains_key(index))
+            .count();
+        if missing > 0 {
+            return Err(VerifySignatureSharesError::NotEnough { missing });
         }
         for (share_index, signature_share) in &signature_shares {
             self.verify_signature_share(
@@ -116,15 +127,16 @@ impl CoordinatorSignSession {
 
     /// Combine signatures shares into an aggregate signature.
     ///
-    /// This method does not check the validity of the `signature_shares` but if you have verified
-    /// each signature share individually the output will be a valid siganture under the `frost_key`
-    /// and message provided when starting the session.
+    /// This method does not check the validity of the `signature_shares`. The output is a valid
+    /// signature under the `frost_key` and message provided when starting the session only if it
+    /// is given a valid signature share from **every** party in the session (see [`parties`]).
     ///
     /// Alternatively you can use [`verify_and_combine_signature_shares`] which checks and combines
     /// the signature shares.
     ///
     /// [`CoordinatorSignSession`]: CoordinatorSignSession::final_nonce
     /// [`verify_and_combine_signature_shares`]: Self::verify_and_combine_signature_shares
+    /// [`parties`]: Self::parties
     pub fn combine_signature_shares(
         &self,
         signature_shares: impl IntoIterator<Item = SignatureShare>,
@@ -228,7 +240,8 @@ impl std::error::Error for SignatureShareInvalid {}
 /// Error returned by [`CoordinatorSignSession::verify_and_combine_signature_shares`]
 #[derive(Clone, Debug, PartialEq)]
 pub enum VerifySignatureSharesError {
-    /// Not enough signature shares to compelte the signature
+    /// Not enough signature shares to complete the signature. Some parties in the session have
+    /// not provided one.
     NotEnough {
         /// How many are missing
         missing: usize,
